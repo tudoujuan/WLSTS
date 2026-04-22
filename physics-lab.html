@@ -315,6 +315,40 @@
             display: none;
         }
         
+        .rotate-info {
+            position: absolute;
+            top: 70px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            color: #FFD700;
+            padding: 8px 15px;
+            border-radius: 15px;
+            font-size: 12px;
+            pointer-events: none;
+            z-index: 10;
+        }
+        
+        .rotate-info.hidden {
+            display: none;
+        }
+        
+        .angle-display {
+            position: absolute;
+            top: 70px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            color: #87CEEB;
+            padding: 8px 15px;
+            border-radius: 15px;
+            font-size: 12px;
+            pointer-events: none;
+            z-index: 10;
+        }
+        
+        .angle-display.hidden {
+            display: none;
+        }
+        
         #levelSelect {
             padding: 20px;
         }
@@ -397,22 +431,38 @@
             <!-- 游戏说明 -->
             <div id="helpScreen" class="menu-screen hidden">
                 <h2 style="color: #FFD700; font-size: 32px; margin-bottom: 20px;">游戏说明</h2>
-                <div style="color: white; text-align: left; max-width: 500px; line-height: 1.8;">
-                    <p><strong>🎯 目标：</strong>让小球落入目标区域（篮子/洞口）</p>
-                    <p><strong>🖱️ 操作：</strong></p>
-                    <ul style="margin-left: 20px; margin-top: 10px;">
-                        <li>从工具栏选择道具</li>
+                <div style="color: white; text-align: left; max-width: 550px; line-height: 1.8;">
+                    <p><strong>🎯 目标：</strong>让金色目标小球落入目标区域（篮子）</p>
+                    
+                    <p style="margin-top: 15px;"><strong>🖱️ 基本操作：</strong></p>
+                    <ul style="margin-left: 20px; margin-top: 8px;">
+                        <li>从底部工具栏选择道具</li>
                         <li>点击画布放置道具</li>
-                        <li>拖拽已放置的道具调整位置</li>
+                        <li>拖拽已放置的道具<strong>调整位置</strong></li>
                         <li>点击"开始"按钮启动物理模拟</li>
                     </ul>
-                    <p style="margin-top: 20px;"><strong>📦 道具：</strong></p>
-                    <ul style="margin-left: 20px; margin-top: 10px;">
-                        <li><strong>🪵 木块：</strong>改变小球的运动方向</li>
-                        <li><strong>🔴 弹球：</strong>发射后碰撞其他物体</li>
-                        <li><strong>🌀 弹簧：</strong>接触时产生反弹力</li>
-                        <li><strong>↗️ 斜坡：</strong>让小球沿斜面滚动</li>
+                    
+                    <p style="margin-top: 15px;"><strong>🔄 旋转控制（新功能）：</strong></p>
+                    <ul style="margin-left: 20px; margin-top: 8px;">
+                        <li><strong>左键点击道具</strong> → 选中并显示旋转手柄</li>
+                        <li><strong>拖拽金色旋转手柄（↻）</strong> → 自由旋转道具角度</li>
+                        <li><strong>Shift + 拖拽道具</strong> → 切换到旋转模式</li>
+                        <li><strong>鼠标滚轮</strong> → 选中道具后滚动微调角度</li>
+                        <li><strong>← → 方向键</strong> → 选中道具后按角度步进旋转</li>
+                        <li><strong>R键</strong> → 重置选中道具角度为0°</li>
+                        <li><strong>右键点击</strong> → 选中/取消选中道具</li>
+                        <li><strong>点击空白处</strong> → 取消选中</li>
                     </ul>
+                    
+                    <p style="margin-top: 15px;"><strong>📦 道具说明：</strong></p>
+                    <ul style="margin-left: 20px; margin-top: 8px;">
+                        <li><strong>🪵 木块：</strong>静态挡板，改变小球运动方向（可旋转）</li>
+                        <li><strong>🔴 弹球：</strong>发射后碰撞其他物体，产生连锁反应</li>
+                        <li><strong>🌀 弹簧：</strong>接触时产生强力反弹（可调整角度）</li>
+                        <li><strong>↗️ 斜坡：</strong>让小球沿斜面滚动加速（可自由旋转）</li>
+                    </ul>
+                    
+                    <p style="margin-top: 15px; color: #87CEEB;"><strong>💡 提示：</strong>旋转木块、弹簧和斜坡可以创造各种有趣的物理效果！尝试不同角度组合，用最少道具获得3星评价。</p>
                 </div>
                 <button class="menu-btn back-btn" style="margin-top: 30px;" onclick="game.showMainMenu()">返回</button>
             </div>
@@ -459,6 +509,12 @@
             
             <!-- 提示文字 -->
             <div id="hint" class="hint hidden">点击画布放置道具，拖拽调整位置</div>
+            
+            <!-- 旋转模式提示 -->
+            <div id="rotateInfo" class="rotate-info hidden">🔄 旋转模式</div>
+            
+            <!-- 角度显示 -->
+            <div id="angleDisplay" class="angle-display hidden">角度: 0°</div>
             
             <!-- 胜利/失败画面 -->
             <div id="resultScreen" class="menu-screen hidden">
@@ -1334,10 +1390,16 @@
                     ramp: 0
                 };
                 
-                this.mouse = { x: 0, y: 0, isDown: false };
+                this.mouse = { x: 0, y: 0, isDown: false, button: 0 };
                 this.lastTime = 0;
                 
                 this.progress = this.loadProgress();
+                
+                this.selectedObject = null;
+                this.dragMode = 'position';
+                this.rotationStartAngle = 0;
+                this.rotationHandleRadius = 50;
+                this.keys = {};
                 
                 this.setupEventListeners();
                 this.showMainMenu();
@@ -1349,18 +1411,129 @@
                 this.canvas.addEventListener('mousemove', (e) => this.onMouseMove(e));
                 this.canvas.addEventListener('mouseup', (e) => this.onMouseUp(e));
                 this.canvas.addEventListener('mouseleave', (e) => this.onMouseUp(e));
+                this.canvas.addEventListener('contextmenu', (e) => {
+                    e.preventDefault();
+                    this.onRightClick(e);
+                });
+                this.canvas.addEventListener('wheel', (e) => this.onMouseWheel(e));
                 
                 this.canvas.addEventListener('touchstart', (e) => this.onTouchStart(e));
                 this.canvas.addEventListener('touchmove', (e) => this.onTouchMove(e));
                 this.canvas.addEventListener('touchend', (e) => this.onTouchEnd(e));
+                
+                document.addEventListener('keydown', (e) => this.onKeyDown(e));
+                document.addEventListener('keyup', (e) => this.onKeyUp(e));
             }
             
-            getMousePos(e) {
-                const rect = this.canvas.getBoundingClientRect();
-                return {
-                    x: (e.clientX - rect.left) * (this.canvas.width / rect.width),
-                    y: (e.clientY - rect.top) * (this.canvas.height / rect.height)
-                };
+            onKeyDown(e) {
+                this.keys[e.key.toLowerCase()] = true;
+                
+                if (this.selectedObject && !this.isSimulating) {
+                    if (e.key.toLowerCase() === 'r') {
+                        this.selectedObject.body.angle = 0;
+                        this.updateAngleDisplay();
+                    }
+                    
+                    if (e.key === 'ArrowLeft') {
+                        this.selectedObject.body.angle -= Math.PI / 12;
+                        this.updateAngleDisplay();
+                    }
+                    
+                    if (e.key === 'ArrowRight') {
+                        this.selectedObject.body.angle += Math.PI / 12;
+                        this.updateAngleDisplay();
+                    }
+                }
+            }
+            
+            onKeyUp(e) {
+                this.keys[e.key.toLowerCase()] = false;
+            }
+            
+            onMouseWheel(e) {
+                e.preventDefault();
+                
+                if (this.isSimulating) return;
+                
+                if (this.selectedObject) {
+                    const rotateAmount = e.deltaY > 0 ? Math.PI / 36 : -Math.PI / 36;
+                    this.selectedObject.body.angle += rotateAmount;
+                    this.updateAngleDisplay();
+                }
+            }
+            
+            onRightClick(e) {
+                if (this.isSimulating) return;
+                
+                const pos = this.getMousePos(e);
+                
+                for (const obj of this.placedTools) {
+                    if (obj.containsPoint(pos.x, pos.y) && obj.isDraggable) {
+                        if (this.selectedObject === obj) {
+                            this.selectedObject = null;
+                            this.hideRotationUI();
+                        } else {
+                            this.selectedObject = obj;
+                            this.showRotationUI();
+                        }
+                        return;
+                    }
+                }
+                
+                this.selectedObject = null;
+                this.hideRotationUI();
+            }
+            
+            getObjectAtPosition(x, y) {
+                for (const obj of this.placedTools) {
+                    if (obj.containsPoint(x, y) && obj.isDraggable) {
+                        return obj;
+                    }
+                }
+                return null;
+            }
+            
+            isOnRotationHandle(obj, x, y) {
+                if (!obj || obj.type === 'ball') return false;
+                
+                const ox = obj.body.position.x;
+                const oy = obj.body.position.y;
+                
+                const handleAngle = obj.body.angle - Math.PI / 2;
+                const handleX = ox + Math.cos(handleAngle) * this.rotationHandleRadius;
+                const handleY = oy + Math.sin(handleAngle) * this.rotationHandleRadius;
+                
+                const dx = x - handleX;
+                const dy = y - handleY;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                return dist < 15;
+            }
+            
+            getMouseAngleToObject(obj, x, y) {
+                const dx = x - obj.body.position.x;
+                const dy = y - obj.body.position.y;
+                return Math.atan2(dy, dx);
+            }
+            
+            showRotationUI() {
+                document.getElementById('rotateInfo').classList.remove('hidden');
+                document.getElementById('angleDisplay').classList.remove('hidden');
+                this.updateAngleDisplay();
+            }
+            
+            hideRotationUI() {
+                document.getElementById('rotateInfo').classList.add('hidden');
+                document.getElementById('angleDisplay').classList.add('hidden');
+            }
+            
+            updateAngleDisplay() {
+                if (this.selectedObject) {
+                    let angle = this.selectedObject.body.angle * (180 / Math.PI);
+                    while (angle > 180) angle -= 360;
+                    while (angle < -180) angle += 360;
+                    document.getElementById('angleDisplay').textContent = `角度: ${Math.round(angle)}°`;
+                }
             }
             
             onMouseDown(e) {
@@ -1368,18 +1541,38 @@
                 this.mouse.x = pos.x;
                 this.mouse.y = pos.y;
                 this.mouse.isDown = true;
+                this.mouse.button = e.button;
                 
                 if (this.isSimulating) return;
+                
+                if (this.selectedObject && this.isOnRotationHandle(this.selectedObject, pos.x, pos.y)) {
+                    this.draggedObject = this.selectedObject;
+                    this.dragMode = 'rotate';
+                    this.rotationStartAngle = this.getMouseAngleToObject(this.selectedObject, pos.x, pos.y);
+                    return;
+                }
                 
                 for (const obj of this.placedTools) {
                     if (obj.containsPoint(pos.x, pos.y) && obj.isDraggable) {
                         this.draggedObject = obj;
+                        this.selectedObject = obj;
+                        this.showRotationUI();
+                        
+                        if (this.keys['shift'] || e.shiftKey) {
+                            this.dragMode = 'rotate';
+                            this.rotationStartAngle = this.getMouseAngleToObject(obj, pos.x, pos.y);
+                        } else {
+                            this.dragMode = 'position';
+                        }
                         return;
                     }
                 }
                 
                 if (this.selectedTool && this.availableTools[this.selectedTool] > 0) {
                     this.placeTool(pos.x, pos.y);
+                } else {
+                    this.selectedObject = null;
+                    this.hideRotationUI();
                 }
             }
             
@@ -1389,14 +1582,23 @@
                 this.mouse.y = pos.y;
                 
                 if (this.draggedObject && !this.isSimulating) {
-                    this.draggedObject.body.position.x = pos.x;
-                    this.draggedObject.body.position.y = pos.y;
+                    if (this.dragMode === 'position') {
+                        this.draggedObject.body.position.x = pos.x;
+                        this.draggedObject.body.position.y = pos.y;
+                    } else if (this.dragMode === 'rotate') {
+                        const currentAngle = this.getMouseAngleToObject(this.draggedObject, pos.x, pos.y);
+                        const deltaAngle = currentAngle - this.rotationStartAngle;
+                        this.draggedObject.body.angle += deltaAngle;
+                        this.rotationStartAngle = currentAngle;
+                        this.updateAngleDisplay();
+                    }
                 }
             }
             
             onMouseUp(e) {
                 this.mouse.isDown = false;
                 this.draggedObject = null;
+                this.dragMode = 'position';
             }
             
             onTouchStart(e) {
@@ -1542,6 +1744,8 @@
                 this.isSimulating = false;
                 this.selectedTool = null;
                 this.draggedObject = null;
+                this.selectedObject = null;
+                this.hideRotationUI();
                 
                 document.getElementById('playBtn').textContent = '▶ 开始';
                 document.getElementById('playBtn').classList.remove('reset');
@@ -1800,6 +2004,10 @@
                     obj.draw(this.ctx);
                 }
                 
+                if (this.selectedObject && !this.isSimulating) {
+                    this.drawSelectionHighlight(this.selectedObject);
+                }
+                
                 if (this.selectedTool && !this.isSimulating && this.availableTools[this.selectedTool] > 0) {
                     this.drawToolPreview();
                 }
@@ -1809,6 +2017,87 @@
                     this.draggedObject.draw(this.ctx);
                     this.ctx.globalAlpha = 1;
                 }
+            }
+            
+            drawSelectionHighlight(obj) {
+                const ctx = this.ctx;
+                const x = obj.body.position.x;
+                const y = obj.body.position.y;
+                
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.rotate(obj.body.angle);
+                
+                ctx.strokeStyle = '#FFD700';
+                ctx.lineWidth = 3;
+                ctx.setLineDash([8, 4]);
+                
+                let highlightWidth, highlightHeight;
+                
+                switch (obj.type) {
+                    case 'block':
+                        highlightWidth = obj.width + 10;
+                        highlightHeight = obj.height + 10;
+                        ctx.strokeRect(-highlightWidth / 2, -highlightHeight / 2, highlightWidth, highlightHeight);
+                        break;
+                    case 'spring':
+                        highlightWidth = obj.width + 20;
+                        highlightHeight = obj.height + 15;
+                        ctx.strokeRect(-highlightWidth / 2, -highlightHeight / 2, highlightWidth, highlightHeight);
+                        break;
+                    case 'ramp':
+                        highlightWidth = obj.width + 15;
+                        highlightHeight = obj.height + 20;
+                        ctx.strokeRect(-highlightWidth / 2, -highlightHeight / 2, highlightWidth, highlightHeight);
+                        break;
+                    case 'ball':
+                        ctx.beginPath();
+                        ctx.arc(0, 0, obj.radius + 5, 0, Math.PI * 2);
+                        ctx.stroke();
+                        break;
+                }
+                
+                ctx.setLineDash([]);
+                ctx.restore();
+                
+                if (obj.type !== 'ball') {
+                    this.drawRotationHandle(x, y, obj.body.angle);
+                }
+            }
+            
+            drawRotationHandle(x, y, angle) {
+                const ctx = this.ctx;
+                
+                const handleAngle = angle - Math.PI / 2;
+                const handleX = x + Math.cos(handleAngle) * this.rotationHandleRadius;
+                const handleY = y + Math.sin(handleAngle) * this.rotationHandleRadius;
+                
+                ctx.save();
+                
+                ctx.strokeStyle = 'rgba(255, 215, 0, 0.6)';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([4, 4]);
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(handleX, handleY);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                
+                ctx.fillStyle = '#FFD700';
+                ctx.strokeStyle = '#FFA500';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(handleX, handleY, 12, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                
+                ctx.fillStyle = '#FFFFFF';
+                ctx.font = 'bold 14px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('↻', handleX, handleY);
+                
+                ctx.restore();
             }
             
             drawBackground() {

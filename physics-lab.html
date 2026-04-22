@@ -552,12 +552,24 @@
                 return new Vector2(this.x * s, this.y * s);
             }
             
+            mulAdd(v, s) {
+                return new Vector2(this.x + v.x * s, this.y + v.y * s);
+            }
+            
             dot(v) {
                 return this.x * v.x + this.y * v.y;
             }
             
+            cross(v) {
+                return this.x * v.y - this.y * v.x;
+            }
+            
             length() {
                 return Math.sqrt(this.x * this.x + this.y * this.y);
+            }
+            
+            lengthSquared() {
+                return this.x * this.x + this.y * this.y;
             }
             
             normalize() {
@@ -566,30 +578,73 @@
                 return new Vector2(this.x / len, this.y / len);
             }
             
+            negate() {
+                return new Vector2(-this.x, -this.y);
+            }
+            
+            rotate(angle) {
+                const cos = Math.cos(angle);
+                const sin = Math.sin(angle);
+                return new Vector2(
+                    this.x * cos - this.y * sin,
+                    this.x * sin + this.y * cos
+                );
+            }
+            
             clone() {
                 return new Vector2(this.x, this.y);
+            }
+            
+            static dot(a, b) {
+                return a.x * b.x + a.y * b.y;
+            }
+            
+            static cross(a, b) {
+                return a.x * b.y - a.y * b.x;
             }
         }
         
         class RigidBody {
             constructor(x, y, type = 'dynamic') {
                 this.position = new Vector2(x, y);
+                this.prevPosition = new Vector2(x, y);
                 this.velocity = new Vector2(0, 0);
                 this.acceleration = new Vector2(0, 0);
                 this.type = type;
                 this.mass = 1;
+                this.invMass = type === 'static' ? 0 : 1 / this.mass;
                 this.restitution = 0.5;
+                this.staticFriction = 0.6;
+                this.dynamicFriction = 0.4;
                 this.friction = 0.3;
                 this.angle = 0;
+                this.prevAngle = 0;
                 this.angularVelocity = 0;
                 this.isStatic = (type === 'static');
                 this.isKinematic = (type === 'kinematic');
                 this.userData = {};
+                this.isAwake = true;
+                this.sleepTime = 0;
+                this.allowSleep = true;
+            }
+            
+            setMass(mass) {
+                this.mass = mass;
+                this.invMass = this.isStatic ? 0 : 1 / mass;
             }
             
             applyForce(force) {
                 if (this.isStatic) return;
-                this.acceleration = this.acceleration.add(force.mul(1 / this.mass));
+                this.acceleration = this.acceleration.add(force.mul(this.invMass));
+                this.isAwake = true;
+                this.sleepTime = 0;
+            }
+            
+            applyImpulse(impulse) {
+                if (this.isStatic) return;
+                this.velocity = this.velocity.add(impulse.mul(this.invMass));
+                this.isAwake = true;
+                this.sleepTime = 0;
             }
             
             update(dt) {
@@ -603,10 +658,35 @@
             
             integrate(dt) {
                 if (this.isStatic) return;
+                
+                this.prevPosition = this.position.clone();
+                this.prevAngle = this.angle;
+                
                 this.velocity = this.velocity.add(this.acceleration.mul(dt));
-                this.velocity = this.velocity.mul(Math.pow(this.friction, dt));
+                
+                const maxSpeed = 1500;
+                const speedSq = this.velocity.lengthSquared();
+                if (speedSq > maxSpeed * maxSpeed) {
+                    this.velocity = this.velocity.normalize().mul(maxSpeed);
+                }
+                
+                const damping = Math.pow(0.999, dt * 60);
+                this.velocity = this.velocity.mul(damping);
+                
                 this.position = this.position.add(this.velocity.mul(dt));
                 this.acceleration = new Vector2(0, 0);
+                
+                const sleepThreshold = 0.5;
+                if (this.allowSleep && this.velocity.lengthSquared() < sleepThreshold * sleepThreshold) {
+                    this.sleepTime += dt;
+                    if (this.sleepTime > 0.5) {
+                        this.isAwake = false;
+                        this.velocity = new Vector2(0, 0);
+                    }
+                } else {
+                    this.isAwake = true;
+                    this.sleepTime = 0;
+                }
             }
         }
         
@@ -684,7 +764,13 @@
                 this.bodies = [];
                 this.gravity = new Vector2(0, 500);
                 this.contacts = [];
-                this.subSteps = 4;
+                this.subSteps = 8;
+                this.velocityIterations = 4;
+                this.positionIterations = 6;
+                this.penetrationSlop = 0.5;
+                this.baumgarte = 0.2;
+                this.maxLinearCorrection = 100;
+                this.canvasWidth = 900;
             }
             
             addBody(body) {
@@ -709,15 +795,16 @@
                 
                 for (let step = 0; step < this.subSteps; step++) {
                     this.applyGravity();
+                    this.integrate(subDt);
                     this.checkCollisions();
                     this.resolveCollisions();
-                    this.integrate(subDt);
+                    this.clampPositions();
                 }
             }
             
             applyGravity() {
                 for (const body of this.bodies) {
-                    if (!body.isStatic) {
+                    if (!body.isStatic && body.isAwake) {
                         body.applyForce(this.gravity.mul(body.mass));
                     }
                 }
@@ -726,6 +813,31 @@
             integrate(dt) {
                 for (const body of this.bodies) {
                     body.integrate(dt);
+                }
+            }
+            
+            clampPositions() {
+                for (const body of this.bodies) {
+                    if (body.isStatic) continue;
+                    
+                    if (isNaN(body.position.x) || isNaN(body.position.y)) {
+                        body.position = new Vector2(450, 300);
+                        body.velocity = new Vector2(0, 0);
+                    }
+                    
+                    const margin = 100;
+                    if (body.position.x < -margin) {
+                        body.position.x = -margin;
+                        if (body.velocity.x < 0) body.velocity.x = 0;
+                    }
+                    if (body.position.x > this.canvasWidth + margin) {
+                        body.position.x = this.canvasWidth + margin;
+                        if (body.velocity.x > 0) body.velocity.x = 0;
+                    }
+                    if (body.position.y > 800) {
+                        body.position.y = 800;
+                        body.velocity.y = Math.min(body.velocity.y, 0);
+                    }
                 }
             }
             
@@ -738,13 +850,16 @@
                         const b = this.bodies[j];
                         
                         if (a.isStatic && b.isStatic) continue;
+                        if (!a.isAwake && !b.isAwake) continue;
                         
                         const contact = this.testCollision(a, b);
-                        if (contact) {
+                        if (contact && contact.depth > 0) {
                             this.contacts.push(contact);
                         }
                     }
                 }
+                
+                this.contacts.sort((x, y) => y.depth - x.depth);
             }
             
             testCollision(a, b) {
@@ -773,10 +888,18 @@
                 const dist = b.position.sub(a.position);
                 const minDist = a.radius + b.radius;
                 
-                if (dist.length() >= minDist) return null;
+                if (dist.lengthSquared() >= minDist * minDist) return null;
                 
-                const depth = minDist - dist.length();
-                const normal = dist.normalize();
+                const distLen = dist.length();
+                let normal, depth;
+                
+                if (distLen < 0.0001) {
+                    normal = new Vector2(1, 0);
+                    depth = minDist * 0.5;
+                } else {
+                    normal = dist.mul(1 / distLen);
+                    depth = minDist - distLen;
+                }
                 
                 return {
                     a: a,
@@ -788,33 +911,83 @@
             }
             
             circleRectCollision(circle, rect) {
-                const rectVertices = rect.calculateVertices();
-                let closestPoint = null;
-                let minDist = Infinity;
+                const rectCenter = rect.position;
+                const hw = rect.width / 2;
+                const hh = rect.height / 2;
+                const angle = rect.angle;
                 
-                for (let i = 0; i < 4; i++) {
-                    const v1 = rectVertices[i];
-                    const v2 = rectVertices[(i + 1) % 4];
-                    const point = this.closestPointOnSegment(circle.position, v1, v2);
-                    const dist = circle.position.sub(point).length();
+                const cos = Math.cos(-angle);
+                const sin = Math.sin(-angle);
+                
+                const localCircleX = cos * (circle.position.x - rectCenter.x) - sin * (circle.position.y - rectCenter.y);
+                const localCircleY = sin * (circle.position.x - rectCenter.x) + cos * (circle.position.y - rectCenter.y);
+                
+                const clampedX = Math.max(-hw, Math.min(hw, localCircleX));
+                const clampedY = Math.max(-hh, Math.min(hh, localCircleY));
+                
+                const dx = localCircleX - clampedX;
+                const dy = localCircleY - clampedY;
+                let depth;
+                let normalX, normalY;
+                const pointX = clampedX;
+                const pointY = clampedY;
+                
+                const isInside = (localCircleX >= -hw && localCircleX <= hw &&
+                                  localCircleY >= -hh && localCircleY <= hh);
+                
+                if (isInside) {
+                    const distLeft = localCircleX + hw;
+                    const distRight = hw - localCircleX;
+                    const distTop = localCircleY + hh;
+                    const distBottom = hh - localCircleY;
                     
-                    if (dist < minDist) {
-                        minDist = dist;
-                        closestPoint = point;
+                    const minDist = Math.min(distLeft, distRight, distTop, distBottom);
+                    
+                    if (minDist === distLeft) {
+                        normalX = -1;
+                        normalY = 0;
+                    } else if (minDist === distRight) {
+                        normalX = 1;
+                        normalY = 0;
+                    } else if (minDist === distTop) {
+                        normalX = 0;
+                        normalY = -1;
+                    } else {
+                        normalX = 0;
+                        normalY = 1;
+                    }
+                    
+                    depth = minDist + circle.radius;
+                } else {
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (dist < 0.0001) {
+                        normalX = 0;
+                        normalY = -1;
+                        depth = circle.radius;
+                    } else {
+                        if (dist > circle.radius) return null;
+                        
+                        normalX = dx / dist;
+                        normalY = dy / dist;
+                        depth = circle.radius - dist;
                     }
                 }
                 
-                if (minDist > circle.radius) return null;
+                const cosWorld = Math.cos(angle);
+                const sinWorld = Math.sin(angle);
+                const worldNormalX = cosWorld * normalX - sinWorld * normalY;
+                const worldNormalY = sinWorld * normalX + cosWorld * normalY;
                 
-                const normal = circle.position.sub(closestPoint).normalize();
-                const depth = circle.radius - minDist;
+                const worldPointX = cosWorld * pointX - sinWorld * pointY + rectCenter.x;
+                const worldPointY = sinWorld * pointX + cosWorld * pointY + rectCenter.y;
                 
                 return {
                     a: circle,
                     b: rect,
-                    normal: normal,
+                    normal: new Vector2(worldNormalX, worldNormalY).normalize(),
                     depth: depth,
-                    point: closestPoint
+                    point: new Vector2(worldPointX, worldPointY)
                 };
             }
             
@@ -861,6 +1034,7 @@
             }
             
             resolveCollisions() {
+                this.contacts.sort((a, b) => b.depth - a.depth);
                 for (const contact of this.contacts) {
                     this.resolveContact(contact);
                 }
@@ -869,33 +1043,46 @@
             resolveContact(contact) {
                 const { a, b, normal, depth } = contact;
                 
-                const relVel = b.velocity.sub(a.velocity);
-                const velAlongNormal = relVel.dot(normal);
-                
-                if (velAlongNormal > 0) return;
-                
-                const restitution = Math.min(a.restitution, b.restitution);
                 const invMassA = a.isStatic ? 0 : 1 / a.mass;
                 const invMassB = b.isStatic ? 0 : 1 / b.mass;
                 const invMassSum = invMassA + invMassB;
                 
                 if (invMassSum === 0) return;
                 
+                const relVel = b.velocity.sub(a.velocity);
+                const velAlongNormal = relVel.dot(normal);
+                
+                if (velAlongNormal > 0.1) return;
+                
+                const restitution = Math.min(a.restitution, b.restitution);
+                const biasFactor = 0.2;
+                const slop = 0.05;
+                
                 const j = -(1 + restitution) * velAlongNormal / invMassSum;
                 
                 if (!a.isStatic) {
-                    a.velocity = a.velocity.sub(normal.mul(j * invMassA));
+                    a.velocity.x -= normal.x * j * invMassA;
+                    a.velocity.y -= normal.y * j * invMassA;
                 }
                 if (!b.isStatic) {
-                    b.velocity = b.velocity.add(normal.mul(j * invMassB));
+                    b.velocity.x += normal.x * j * invMassB;
+                    b.velocity.y += normal.y * j * invMassB;
                 }
                 
-                const correction = normal.mul(depth * 0.8 / invMassSum);
-                if (!a.isStatic) {
-                    a.position = a.position.sub(correction.mul(invMassA));
-                }
-                if (!b.isStatic) {
-                    b.position = b.position.add(correction.mul(invMassB));
+                const correctionDepth = Math.max(depth - slop, 0);
+                if (correctionDepth > 0) {
+                    const correctionMagnitude = correctionDepth * biasFactor / invMassSum;
+                    const correctionX = normal.x * correctionMagnitude;
+                    const correctionY = normal.y * correctionMagnitude;
+                    
+                    if (!a.isStatic) {
+                        a.position.x -= correctionX * invMassA;
+                        a.position.y -= correctionY * invMassA;
+                    }
+                    if (!b.isStatic) {
+                        b.position.x += correctionX * invMassB;
+                        b.position.y += correctionY * invMassB;
+                    }
                 }
             }
         }

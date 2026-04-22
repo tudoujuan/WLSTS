@@ -676,10 +676,10 @@
                 this.position = this.position.add(this.velocity.mul(dt));
                 this.acceleration = new Vector2(0, 0);
                 
-                const sleepThreshold = 0.5;
+                const sleepThreshold = 1.5;
                 if (this.allowSleep && this.velocity.lengthSquared() < sleepThreshold * sleepThreshold) {
                     this.sleepTime += dt;
-                    if (this.sleepTime > 0.5) {
+                    if (this.sleepTime > 1.0) {
                         this.isAwake = false;
                         this.velocity = new Vector2(0, 0);
                     }
@@ -1049,8 +1049,14 @@
                 
                 if (invMassSum === 0) return;
                 
-                const relVel = b.velocity.sub(a.velocity);
-                const velAlongNormal = relVel.dot(normal);
+                a.isAwake = true;
+                b.isAwake = true;
+                a.sleepTime = 0;
+                b.sleepTime = 0;
+                
+                const relVelX = b.velocity.x - a.velocity.x;
+                const relVelY = b.velocity.y - a.velocity.y;
+                const velAlongNormal = relVelX * normal.x + relVelY * normal.y;
                 
                 if (velAlongNormal > 0.1) return;
                 
@@ -1058,15 +1064,38 @@
                 const biasFactor = 0.2;
                 const slop = 0.05;
                 
-                const j = -(1 + restitution) * velAlongNormal / invMassSum;
+                const jNormal = -(1 + restitution) * velAlongNormal / invMassSum;
                 
                 if (!a.isStatic) {
-                    a.velocity.x -= normal.x * j * invMassA;
-                    a.velocity.y -= normal.y * j * invMassA;
+                    a.velocity.x -= normal.x * jNormal * invMassA;
+                    a.velocity.y -= normal.y * jNormal * invMassA;
                 }
                 if (!b.isStatic) {
-                    b.velocity.x += normal.x * j * invMassB;
-                    b.velocity.y += normal.y * j * invMassB;
+                    b.velocity.x += normal.x * jNormal * invMassB;
+                    b.velocity.y += normal.y * jNormal * invMassB;
+                }
+                
+                const tangentX = -normal.y;
+                const tangentY = normal.x;
+                
+                const newRelVelX = b.velocity.x - a.velocity.x;
+                const newRelVelY = b.velocity.y - a.velocity.y;
+                const velAlongTangent = newRelVelX * tangentX + newRelVelY * tangentY;
+                
+                const friction = Math.min(a.friction, b.friction);
+                if (friction > 0 && Math.abs(velAlongTangent) > 0.001) {
+                    const maxFriction = Math.abs(jNormal) * friction;
+                    let jTangent = -velAlongTangent / invMassSum;
+                    jTangent = Math.max(-maxFriction, Math.min(maxFriction, jTangent));
+                    
+                    if (!a.isStatic) {
+                        a.velocity.x -= tangentX * jTangent * invMassA;
+                        a.velocity.y -= tangentY * jTangent * invMassA;
+                    }
+                    if (!b.isStatic) {
+                        b.velocity.x += tangentX * jTangent * invMassB;
+                        b.velocity.y += tangentY * jTangent * invMassB;
+                    }
                 }
                 
                 const correctionDepth = Math.max(depth - slop, 0);
